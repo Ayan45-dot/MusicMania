@@ -29,6 +29,7 @@ li{display:flex;gap:.4rem;align-items:center;padding:.25rem 0}
 .playing .song{color:#2ee6a6;font-weight:700}
 li select{width:3.2rem}
 footer{position:fixed;left:0;right:0;bottom:0;background:#17171f;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom,0px));text-align:center}
+#time{margin:.2rem 0;font-variant-numeric:tabular-nums}
 #now{margin:0;color:#f4f4f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #seek{width:100%;max-width:34rem;accent-color:#2ee6a6;padding:0}
 footer .row{justify-content:center;gap:1rem}
@@ -52,6 +53,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 </main>
 <footer>
 <p id="now">Nothing playing</p>
+<p id="time">0:00 / 0:00</p>
 <input id="seek" type="range" min="0" max="100" value="0" aria-label="Position in song">
 <div class="row">
 <button id="shuffle" aria-label="Shuffle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 6h3l10 12h5M3 18h3L16 6h5M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></button>
@@ -147,7 +149,11 @@ $('play').onclick=()=>audio.paused?resume():audio.pause();
 $('next').onclick=()=>step(1);
 $('prev').onclick=()=>step(-1);
 audio.onended=()=>step(1);
-audio.ontimeupdate=()=>$('seek').value=audio.duration?audio.currentTime/audio.duration*100:0;
+const clock=t=>Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
+audio.ontimeupdate=audio.ondurationchange=audio.onloadstart=()=>{
+  $('seek').value=audio.duration?audio.currentTime/audio.duration*100:0;
+  $('time').textContent=clock(audio.currentTime)+' / '+clock(audio.duration);
+};
 $('seek').oninput=e=>{if(audio.duration)audio.currentTime=e.target.value/100*audio.duration};
 const toggle=(b,v)=>{b.classList.toggle('on',v);b.setAttribute('aria-pressed',v)};
 $('shuffle').onclick=()=>toggle($('shuffle'),shuffle=!shuffle);
