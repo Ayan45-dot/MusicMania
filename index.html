@@ -31,6 +31,10 @@ input[type=file]{position:absolute;opacity:0;width:1px}
 @keyframes eq{from{transform:scaleY(.25)}}
 @keyframes pop{from{opacity:0;transform:scale(.7)}}
 @media(prefers-reduced-motion:reduce){#splash *{animation:none!important}}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(#0d0d1266,#0d0d1299),url(bg.jpg) center/cover #0d0d12}
+.song{text-shadow:0 1px 4px #000,0 0 2px #000}
+li .bin{display:grid;place-items:center;width:2.8rem;height:2.8rem;padding:0;flex:none}
+li .bin.armed{background:#e5383b;color:#fff}
 #tabs{display:flex;gap:.5rem;overflow-x:auto;padding:.25rem 0}
 #tabs button{white-space:nowrap}
 #tabs .on{background:#f4f4f8;color:#0d0d12}
@@ -118,8 +122,11 @@ function render(){
       };
       li.append(sel);
     }
-    const del=el('button',view?'Remove':'Delete');
-    confirmTap(del,async()=>{
+    const del=el('button','',null,'bin');
+    del.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6"/></svg>';
+    del.setAttribute('aria-label',(view?'Remove ':'Delete ')+s.name);
+    del.onclick=async()=>{
+      if(!del.classList.contains('armed')){del.classList.add('armed');setTimeout(()=>del.classList.remove('armed'),3000);return}
       if(view){const l=list();l.songs=l.songs.filter(i=>i!==s.id);await save(l)}
       else{
         await req('songs','readwrite',o=>o.delete(s.id));
@@ -128,7 +135,7 @@ function render(){
         if(s.id===cur){want=false;audio.pause();audio.removeAttribute('src');audio.load();cur=null;$('now').textContent='Nothing playing'}
       }
       load();
-    });
+    };
     li.append(del);return li;
   }));
 }
