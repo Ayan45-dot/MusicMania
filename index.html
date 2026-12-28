@@ -68,6 +68,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 const $=id=>document.getElementById(id),audio=$('audio');
 const el=(t,text,fn,c)=>{const e=document.createElement(t);e.textContent=text;if(fn)e.onclick=fn;if(c)e.className=c;return e};
 let db,songs=[],lists=[],view=0,cur=null,url,shuffle=false,queue=[],past=[];
+let want=false,up=null,errors=0;
 const req=(store,mode,fn)=>new Promise((ok,no)=>{
   const t=db.transaction(store,mode),r=fn(t.objectStore(store));
   t.oncomplete=()=>ok(r.result);
@@ -109,7 +110,7 @@ function render(){
         await req('songs','readwrite',o=>o.delete(s.id));
         for(const l of lists){l.songs=l.songs.filter(i=>i!==s.id);await save(l)}
         queue=queue.filter(i=>i!==s.id);
-        if(s.id===cur){audio.pause();audio.removeAttribute('src');audio.load();cur=null;$('now').textContent='Nothing playing'}
+        if(s.id===cur){want=false;audio.pause();audio.removeAttribute('src');audio.load();cur=null;$('now').textContent='Nothing playing'}
       }
       load();
     });
@@ -124,27 +125,47 @@ async function load(){
 function play(id,back){
   const s=songs.find(x=>x.id===id);if(!s)return;
   if(!back&&cur!==null&&cur!==id)past.push(cur);
-  URL.revokeObjectURL(url);url=URL.createObjectURL(s.file);
+  URL.revokeObjectURL(url);
+  if(up&&up.id===id){url=up.url;up=null}else url=URL.createObjectURL(s.file);
+  want=true;
   cur=id;audio.src=url;$('now').textContent=s.name;
   audio.play().catch(()=>$('now').textContent='Tap play to start: '+s.name);
   if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:'MusicMania',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]});
-  render();
+  render();prepare();
+}
+function pick(n){
+  let i=queue.indexOf(cur);
+  if(shuffle&&queue.length>1){let j;do{j=Math.floor(Math.random()*queue.length)}while(j===i);return queue[j]}
+  return queue[i<0?0:(i+n+queue.length)%queue.length];
+}
+async function prepare(){
+  if(up)URL.revokeObjectURL(up.url);
+  up=null;
+  const from=cur,s=songs.find(x=>x.id===pick(1));
+  if(!s||s.id===from)return;
+  try{
+    const data=await s.file.arrayBuffer();
+    if(cur===from&&!up)up={id:s.id,url:URL.createObjectURL(new Blob([data],{type:s.file.type}))};
+  }catch(e){}
 }
 function step(n){
   if(!queue.length)queue=shown().map(s=>s.id);
   if(!queue.length)return;
   while(n<0&&shuffle&&past.length){const id=past.pop();if(songs.some(s=>s.id===id))return play(id,true)}
-  let i=queue.indexOf(cur);
-  if(shuffle&&queue.length>1){let j;do{j=Math.floor(Math.random()*queue.length)}while(j===i);i=j}
-  else i=i<0?0:(i+n+queue.length)%queue.length;
-  play(queue[i]);
+  play(n>0&&up&&queue.includes(up.id)?up.id:pick(n));
 }
 const resume=()=>{if(cur===null)step(1);else audio.play()};
 const icon=()=>{
   $('play').innerHTML='<svg viewBox="0 0 24 24" class="f"><path d="'+(audio.paused?'M7 4l13 8-13 8z':'M7 5h3v14H7zM14 5h3v14h-3z')+'"/></svg>';
   $('play').setAttribute('aria-label',audio.paused?'Play':'Pause');
 };
-icon();audio.onplay=audio.onpause=audio.onemptied=()=>{icon();if('mediaSession'in navigator)navigator.mediaSession.playbackState=audio.paused?'paused':'playing'};
+icon();const state=()=>{icon();if('mediaSession'in navigator)navigator.mediaSession.playbackState=audio.paused&&!want?'paused':'playing'};
+audio.onplay=()=>{want=true;state()};
+audio.onpause=()=>{if(!audio.ended&&audio.paused&&audio.readyState>0)want=false;state()};
+audio.onemptied=state;
+audio.onplaying=()=>errors=0;
+audio.oncanplay=()=>{if(want&&audio.paused)audio.play().catch(()=>{})};
+audio.onerror=()=>{if(want&&++errors<queue.length)step(1)};
 $('play').onclick=()=>audio.paused?resume():audio.pause();
 $('next').onclick=()=>step(1);
 $('prev').onclick=()=>step(-1);
@@ -156,7 +177,7 @@ audio.ontimeupdate=audio.ondurationchange=audio.onloadstart=()=>{
 };
 $('seek').oninput=e=>{if(audio.duration)audio.currentTime=e.target.value/100*audio.duration};
 const toggle=(b,v)=>{b.classList.toggle('on',v);b.setAttribute('aria-pressed',v)};
-$('shuffle').onclick=()=>toggle($('shuffle'),shuffle=!shuffle);
+$('shuffle').onclick=()=>{toggle($('shuffle'),shuffle=!shuffle);if(cur!==null)prepare()};
 $('repeat').onclick=()=>toggle($('repeat'),audio.loop=!audio.loop);
 if('mediaSession'in navigator){
   const on=(a,f)=>navigator.mediaSession.setActionHandler(a,f);
