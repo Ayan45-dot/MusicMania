@@ -18,6 +18,19 @@ button,select,input,.add{font:inherit;color:inherit;background:#1e1e28;border:0;
 input[type=file]{position:absolute;opacity:0;width:1px}
 :focus-visible,.add:focus-within{outline:2px solid #fff}
 .row{display:flex;gap:.5rem;align-items:center}
+#search{display:block;width:100%;margin:.5rem 0 .75rem}
+#offline:empty{display:none}
+#splash{position:fixed;inset:0;z-index:9;background:#0d0d12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2rem;transition:opacity .25s}
+#splash.gone{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+#splash img{width:8rem;height:8rem;border-radius:2rem;animation:pop .6s ease-out}
+#splash b{font-size:2rem;letter-spacing:-.02em;animation:pop .6s .15s ease-out both}
+#bars{display:flex;gap:.35rem;height:2rem;align-items:center}
+#bars i{width:.35rem;height:100%;border-radius:1rem;background:#2ee6a6;animation:eq .7s ease-in-out infinite alternate}
+#bars i:nth-child(2n){animation-delay:-.35s}
+#bars i:nth-child(3n){animation-delay:-.55s}
+@keyframes eq{from{transform:scaleY(.25)}}
+@keyframes pop{from{opacity:0;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){#splash *{animation:none!important}}
 #tabs{display:flex;gap:.5rem;overflow-x:auto;padding:.25rem 0}
 #tabs button{white-space:nowrap}
 #tabs .on{background:#f4f4f8;color:#0d0d12}
@@ -41,13 +54,14 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 </style>
 </head>
 <body>
+<div id="splash"><img src="icon-192.png" alt=""><b>MusicMania</b><div id="bars"><i></i><i></i><i></i><i></i><i></i></div></div>
 <main>
-<h1>MusicMania</h1>
+<input id="search" type="search" placeholder="Search your songs" aria-label="Search your songs">
 <div id="tabs"></div>
 <div class="row"><input id="name" placeholder="New playlist name" aria-label="New playlist name"><button id="create">Create</button></div>
 <label class="add">Add music files<input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" multiple></label>
 <button id="drop" hidden>Delete this playlist</button>
-<p id="offline">Setting up offline use…</p>
+<p id="offline"></p>
 <p id="status" role="status"></p>
 <ul id="list"></ul>
 </main>
@@ -65,6 +79,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 <audio id="audio"></audio>
 </footer>
 <script>
+setTimeout(()=>document.getElementById('splash').classList.add('gone'),1500);
 const $=id=>document.getElementById(id),audio=$('audio');
 const el=(t,text,fn,c)=>{const e=document.createElement(t);e.textContent=text;if(fn)e.onclick=fn;if(c)e.className=c;return e};
 let db,songs=[],lists=[],view=0,cur=null,url,shuffle=false,queue=[],past=[];
@@ -88,11 +103,11 @@ function render(){
   $('drop').hidden=!view;
   $('drop').textContent='Delete this playlist';
   confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));view=0;load()});
-  const rows=shown();
-  $('status').textContent=rows.length?rows.length+(rows.length===1?' song':' songs'):view?'This playlist is empty. Add files here, or use + in All songs.':'No songs yet. Add some files.';
+  const all=shown(),q=$('search').value.trim().toLowerCase(),rows=all.filter(s=>s.name.toLowerCase().includes(q));
+  $('status').textContent=rows.length?rows.length+(rows.length===1?' song':' songs'):q?'No songs match your search.':view?'This playlist is empty. Add files here, or use + in All songs.':'No songs yet. Add some files.';
   $('list').replaceChildren(...rows.map(s=>{
     const li=el('li','',null,s.id===cur?'playing':'');
-    li.append(el('button',s.name,()=>{queue=rows.map(x=>x.id);play(s.id)},'song'));
+    li.append(el('button',s.name,()=>{queue=all.map(x=>x.id);play(s.id)},'song'));
     if(!view&&lists.length){
       const sel=el('select','');sel.setAttribute('aria-label','Add to playlist');
       sel.append(new Option('+',''),...lists.map(l=>new Option(l.name,l.id)));
@@ -192,6 +207,7 @@ if('mediaSession'in navigator){
   on('play',resume);on('pause',stop);
   on('nexttrack',()=>step(1));on('previoustrack',()=>step(-1));
 }
+$('search').oninput=()=>{if(db)render()};
 $('create').onclick=async()=>{
   const name=$('name').value.trim();if(!name||!db)return;
   view=await req('lists','readwrite',o=>o.add({name,songs:[]}));
@@ -217,7 +233,6 @@ open.onsuccess=()=>{db=open.result;load();navigator.storage?.persist?.()};
 open.onerror=()=>$('status').textContent='Storage is blocked. Don’t use an incognito tab.';
 if('serviceWorker'in navigator){
   navigator.serviceWorker.register('sw.js').catch(()=>$('offline').textContent='Offline setup failed. Reload while online.');
-  navigator.serviceWorker.ready.then(()=>$('offline').textContent='Ready to use offline');
 }
 </script>
 </body>
