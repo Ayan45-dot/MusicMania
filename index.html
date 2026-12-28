@@ -68,7 +68,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 const $=id=>document.getElementById(id),audio=$('audio');
 const el=(t,text,fn,c)=>{const e=document.createElement(t);e.textContent=text;if(fn)e.onclick=fn;if(c)e.className=c;return e};
 let db,songs=[],lists=[],view=0,cur=null,url,shuffle=false,queue=[],past=[];
-let want=false,up=null,errors=0;
+let want=false,up=null,errors=0,retries=0;
 const req=(store,mode,fn)=>new Promise((ok,no)=>{
   const t=db.transaction(store,mode),r=fn(t.objectStore(store));
   t.oncomplete=()=>ok(r.result);
@@ -127,7 +127,7 @@ function play(id,back){
   if(!back&&cur!==null&&cur!==id)past.push(cur);
   URL.revokeObjectURL(url);
   if(up&&up.id===id){url=up.url;up=null}else url=URL.createObjectURL(s.file);
-  want=true;
+  want=true;retries=0;
   cur=id;audio.src=url;$('now').textContent=s.name;
   audio.play().catch(()=>$('now').textContent='Tap play to start: '+s.name);
   if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:'MusicMania',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]});
@@ -161,12 +161,20 @@ const icon=()=>{
 };
 icon();const state=()=>{icon();if('mediaSession'in navigator)navigator.mediaSession.playbackState=audio.paused&&!want?'paused':'playing'};
 audio.onplay=()=>{want=true;state()};
-audio.onpause=()=>{if(!audio.ended&&audio.paused&&audio.readyState>0)want=false;state()};
+audio.onpause=()=>{
+  if(!audio.ended&&audio.paused&&audio.readyState>0){
+    // a pause nobody asked for, right as a song starts: try again
+    if(want&&audio.currentTime<3&&retries++<3)audio.play().catch(()=>{want=false;state()});
+    else want=false;
+  }
+  state();
+};
+const stop=()=>{want=false;audio.pause()};
 audio.onemptied=state;
 audio.onplaying=()=>errors=0;
 audio.oncanplay=()=>{if(want&&audio.paused)audio.play().catch(()=>{})};
 audio.onerror=()=>{if(want&&++errors<queue.length)step(1)};
-$('play').onclick=()=>audio.paused?resume():audio.pause();
+$('play').onclick=()=>audio.paused?resume():stop();
 $('next').onclick=()=>step(1);
 $('prev').onclick=()=>step(-1);
 audio.onended=()=>step(1);
@@ -181,7 +189,7 @@ $('shuffle').onclick=()=>{toggle($('shuffle'),shuffle=!shuffle);if(cur!==null)pr
 $('repeat').onclick=()=>toggle($('repeat'),audio.loop=!audio.loop);
 if('mediaSession'in navigator){
   const on=(a,f)=>navigator.mediaSession.setActionHandler(a,f);
-  on('play',resume);on('pause',()=>audio.pause());
+  on('play',resume);on('pause',stop);
   on('nexttrack',()=>step(1));on('previoustrack',()=>step(-1));
 }
 $('create').onclick=async()=>{
