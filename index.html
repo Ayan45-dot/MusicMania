@@ -75,9 +75,9 @@ h2{margin:.5rem 0;font-size:1.6rem;text-shadow:0 1px 4px #000;overflow-wrap:anyw
 hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
 #drop{margin-top:.5rem}
 #logo{display:block;height:3.2rem;width:auto;max-width:100%;margin:.75rem auto 1.5rem}
-#lists li{margin:.35rem 0}
+#lists li{margin:.35rem 0;position:relative}
 .dots{flex:none;width:2.8rem;height:2.8rem;padding:0;background:none;font-size:1.5rem}
-.menu{display:flex;flex-direction:column;margin:.25rem 0 .5rem auto;width:12rem;max-width:100%;background:#1e1e28;border-radius:.8rem;overflow:hidden}
+.menu{position:absolute;right:0;top:100%;z-index:4;display:flex;flex-direction:column;width:12rem;max-width:100%;box-shadow:0 8px 24px #000c;background:#1e1e28;border-radius:.8rem;overflow:hidden}
 .menu button,.menu input{border-radius:0;text-align:left;background:none;width:100%;padding:.75rem 1rem;border-bottom:1px solid #ffffff1f}
 #page{position:fixed;inset:0;z-index:5;overflow-y:auto;background:#0d0d12;padding:calc(1rem + env(safe-area-inset-top,0px)) 1rem 3rem}
 #page p{font-size:1.05rem;color:#f4f4f8}
@@ -144,7 +144,7 @@ function renderLists(){
     const li=el('li',''),row=el('div','',null,'row');
     const dots=el('button','⋮',()=>{menu=menu===l.id?0:l.id;renaming=false;render()},'dots');
     dots.setAttribute('aria-label','Options for '+l.name);dots.setAttribute('aria-expanded',menu===l.id);
-    row.append(el('button',l.name,()=>{menu=0;view=l.id;$('search').value='';render();scrollTo(0,0)},'open'),dots);
+    row.append(el('button',l.name,()=>{menu=0;view=l.id;history.pushState({screen:'playlist'},'');$('search').value='';render();scrollTo(0,0)},'open'),dots);
     li.append(row);
     if(menu!==l.id)return li;
     const box=el('div','',null,'menu');
@@ -166,12 +166,13 @@ function renderLists(){
   }):[el('p','No playlists yet. Tap Create to make one.')]);
 }
 function openPage(title,...content){
-  $('page').replaceChildren(el('button','← Back',()=>$('page').hidden=true),el('h2',title),...content);
+  $('page').replaceChildren(el('button','← Back',()=>history.back()),el('h2',title),...content);
+  if($('page').hidden)history.pushState({screen:'page'},'');
   $('page').hidden=false;$('page').scrollTop=0;
 }
 function addPage(l){
   const pick=el('input','');pick.type='file';pick.multiple=true;pick.accept=$('file').accept;
-  pick.onchange=async()=>{await addFiles([...pick.files],l);addPage(l)};
+  pick.onchange=async()=>{await addFiles([...pick.files],l);if(!$('page').hidden)addPage(l)};
   const label=el('label','Add from phone',null,'add');label.append(pick);
   const rows=songs.map(s=>{
     const b=el('button','',null,'choice');
@@ -214,7 +215,7 @@ function render(){
   renderLists();
   $('drop').hidden=!view;
   $('drop').textContent='Delete this playlist';
-  confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));view=0;load()});
+  confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));history.back();view=0;load()});
   const all=shown(),q=$('search').value.trim().toLowerCase(),rows=all.filter(s=>s.name.toLowerCase().includes(q));
   $('status').textContent=rows.length?rows.length+(rows.length===1?' song':' songs'):q?'No songs match your search.':view?'This playlist is empty. Add files here, or use + in All songs.':'No songs yet. Add some files.';
   $('list').replaceChildren(...rows.map(s=>{
@@ -339,8 +340,20 @@ $('speed').onclick=()=>{
   $('speed').querySelector('small').textContent=speed+'x';
   $('speed').setAttribute('aria-label','Playback speed '+speed+'x');
 };
+document.addEventListener('click',e=>{
+  if(!menu||e.target.closest('.menu'))return;
+  e.preventDefault();e.stopPropagation();
+  menu=0;renaming=false;render();
+},true);
+// phone back button: each inner screen is one step in history
+addEventListener('popstate',()=>{
+  menu=0;renaming=false;
+  if(!$('page').hidden)$('page').hidden=true;
+  else if(view){view=0;$('search').value=''}
+  render();
+});
 $('new').onclick=()=>{$('newrow').hidden=!$('newrow').hidden;if(!$('newrow').hidden)$('name').focus()};
-$('back').onclick=()=>{view=0;$('search').value='';render()};
+$('back').onclick=()=>history.back();
 $('create').onclick=async()=>{
   const name=$('name').value.trim();if(!name||!db)return;
   await req('lists','readwrite',o=>o.add({name,songs:[],created:Date.now()}));
