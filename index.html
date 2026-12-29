@@ -73,7 +73,6 @@ h2{margin:.5rem 0;font-size:1.6rem;text-shadow:0 1px 4px #000;overflow-wrap:anyw
 #lists .open{flex:1;min-width:0;text-align:left;background:#1e1e28b3;border-radius:.6rem;font-size:1.15rem}
 #lists p{margin:0}
 hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
-#drop{margin-top:.5rem}
 #logo{display:block;height:3.2rem;width:auto;max-width:100%;margin:.75rem auto 1.5rem}
 #lists li{margin:.35rem 0;position:relative}
 .dots{flex:none;width:2.8rem;height:2.8rem;padding:0;background:none;font-size:1.5rem}
@@ -98,7 +97,6 @@ hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
 <button id="back" hidden>← Back</button>
 <div class="head"><h2 id="title">All songs</h2><label class="add">Add music<input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" multiple></label></div>
 <input id="search" type="search" placeholder="Search your songs" aria-label="Search your songs">
-<button id="drop" hidden>Delete this playlist</button>
 <p id="offline"></p>
 <p id="status" role="status"></p>
 <ul id="list"></ul>
@@ -194,6 +192,20 @@ const measure=s=>new Promise(done=>{
   a.onerror=()=>finish(0);
   a.preload='metadata';a.src=u;
 });
+const playtime=sum=>{
+  const t=Math.round(sum),hr=Math.floor(t/3600);
+  return (hr?hr+' h ':'')+Math.floor(t%3600/60)+' min '+t%60+' sec';
+};
+let timing=0;
+async function showPlaytime(rows){
+  const mine=++timing,label=$('status').textContent;
+  let sum=0;
+  for(const s of rows){
+    sum+=await measure(s);
+    if(mine!==timing||$('status').textContent!==label)return;
+  }
+  $('status').textContent=label+' · '+playtime(sum);
+}
 async function detailsPage(l){
   const mine=l.songs.map(id=>songs.find(s=>s.id===id)).filter(Boolean);
   const total=el('p','Total playtime: calculating…');
@@ -206,18 +218,16 @@ async function detailsPage(l){
     if(!total.isConnected)return;
     const d=await measure(s);if(d)sum+=d;else missed++;
   }
-  const t=Math.round(sum),hr=Math.floor(t/3600);
-  total.textContent='Total playtime: '+(hr?hr+' h ':'')+Math.floor(t%3600/60)+' min '+t%60+' sec'+(missed?' ('+missed+' not counted)':'');
+  total.textContent='Total playtime: '+playtime(sum)+(missed?' ('+missed+' not counted)':'');
 }
 function render(){
   $('home').hidden=!!view;$('back').hidden=!view;
   $('title').textContent=list()?list().name:'All songs';
   renderLists();
-  $('drop').hidden=!view;
-  $('drop').textContent='Delete this playlist';
-  confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));history.back();view=0;load()});
   const all=shown(),q=$('search').value.trim().toLowerCase(),rows=all.filter(s=>s.name.toLowerCase().includes(q));
   $('status').textContent=rows.length?rows.length+(rows.length===1?' song':' songs'):q?'No songs match your search.':view?'This playlist is empty. Add files here, or use + in All songs.':'No songs yet. Add some files.';
+  timing++;
+  if(view&&!q&&all.length)showPlaytime(all);
   $('list').replaceChildren(...rows.map(s=>{
     const li=el('li','',null,s.id===cur?'playing':'');
     li.append(el('button',s.name,()=>{queue=all.map(x=>x.id);play(s.id)},'song'));
@@ -257,6 +267,8 @@ function render(){
 async function load(){
   songs=await req('songs','readonly',o=>o.getAll());
   lists=await req('lists','readonly',o=>o.getAll());
+  // dates for playlists made before the app recorded them
+  for(const [i,l] of lists.entries())if(!l.created){l.created=new Date(2026,11,27,i?10:9,i?25:31).getTime();await save(l)}
   render();
 }
 function play(id,back){
