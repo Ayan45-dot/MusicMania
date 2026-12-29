@@ -55,6 +55,15 @@ footer button#play{width:3.8rem;height:3.8rem;background:#2ee6a6;color:#06120d}
 footer button.on{color:#2ee6a6;background:#1e1e28}
 svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .f{fill:currentColor}
+.song{font-size:1.25rem;font-weight:600;color:#fff;letter-spacing:.01em;text-shadow:0 0 6px #ffffffb3,0 0 14px #ffffff66,0 1px 3px #000}
+.playing .song{text-shadow:0 0 8px #2ee6a6aa,0 1px 3px #000}
+main{padding-bottom:19rem}
+footer{background:none;z-index:1;padding-top:2.5rem}
+footer::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(transparent,#0d0d12cc 30%,#0d0d12f2);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask-image:linear-gradient(transparent,#000 30%);mask-image:linear-gradient(transparent,#000 30%)}
+#speed{grid-auto-flow:row;align-content:center}
+#speed small{font-size:.75rem;font-weight:700;line-height:1}
+li .rep{display:grid;place-items:center;width:2.6rem;height:2.6rem;padding:0;flex:none;background:none;color:#fff}
+li .rep.on{color:#a970ff;background:#a970ff26}
 </style>
 </head>
 <body>
@@ -78,7 +87,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24" class="f"><path d="M19 5 9 12l10 7zM6 5v14"/></svg></button>
 <button id="play" aria-label="Play"></button>
 <button id="next" aria-label="Next"><svg viewBox="0 0 24 24" class="f"><path d="m5 5 10 7-10 7zM18 5v14"/></svg></button>
-<button id="repeat" aria-label="Repeat song" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg></button>
+<button id="speed" aria-label="Playback speed 1x"><svg viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/></svg><small>1x</small></button>
 </div>
 <audio id="audio"></audio>
 </footer>
@@ -86,7 +95,7 @@ svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stro
 setTimeout(()=>document.getElementById('splash').classList.add('gone'),1500);
 const $=id=>document.getElementById(id),audio=$('audio');
 const el=(t,text,fn,c)=>{const e=document.createElement(t);e.textContent=text;if(fn)e.onclick=fn;if(c)e.className=c;return e};
-let db,songs=[],lists=[],view=0,cur=null,url,shuffle=false,queue=[],past=[];
+let db,songs=[],lists=[],view=0,cur=null,url,shuffle=true,queue=[],past=[];
 let want=false,up=null,errors=0,retries=0;
 const req=(store,mode,fn)=>new Promise((ok,no)=>{
   const t=db.transaction(store,mode),r=fn(t.objectStore(store));
@@ -112,6 +121,12 @@ function render(){
   $('list').replaceChildren(...rows.map(s=>{
     const li=el('li','',null,s.id===cur?'playing':'');
     li.append(el('button',s.name,()=>{queue=all.map(x=>x.id);play(s.id)},'song'));
+    if(s.id===cur){
+      const rep=el('button','',()=>{audio.loop=!audio.loop;render()},audio.loop?'rep on':'rep');
+      rep.innerHTML='<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg>';
+      rep.setAttribute('aria-label','Repeat this song');rep.setAttribute('aria-pressed',audio.loop);
+      li.append(rep);
+    }
     if(!view&&lists.length){
       const sel=el('select','');sel.setAttribute('aria-label','Add to playlist');
       sel.append(new Option('+',''),...lists.map(l=>new Option(l.name,l.id)));
@@ -150,6 +165,7 @@ function play(id,back){
   URL.revokeObjectURL(url);
   if(up&&up.id===id){url=up.url;up=null}else url=URL.createObjectURL(s.file);
   want=true;retries=0;
+  if(cur!==id)audio.loop=false;
   cur=id;audio.src=url;$('now').textContent=s.name;
   audio.play().catch(()=>$('now').textContent='Tap play to start: '+s.name);
   if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:'MusicMania',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]});
@@ -208,13 +224,22 @@ audio.ontimeupdate=audio.ondurationchange=audio.onloadstart=()=>{
 $('seek').oninput=e=>{if(audio.duration)audio.currentTime=e.target.value/100*audio.duration};
 const toggle=(b,v)=>{b.classList.toggle('on',v);b.setAttribute('aria-pressed',v)};
 $('shuffle').onclick=()=>{toggle($('shuffle'),shuffle=!shuffle);if(cur!==null)prepare()};
-$('repeat').onclick=()=>toggle($('repeat'),audio.loop=!audio.loop);
+
 if('mediaSession'in navigator){
   const on=(a,f)=>navigator.mediaSession.setActionHandler(a,f);
   on('play',resume);on('pause',stop);
   on('nexttrack',()=>step(1));on('previoustrack',()=>step(-1));
 }
 $('search').oninput=()=>{if(db)render()};
+toggle($('shuffle'),shuffle);
+let speed=1;
+$('speed').onclick=()=>{
+  const all=[1,1.5,2,.5];
+  speed=all[(all.indexOf(speed)+1)%all.length];
+  audio.defaultPlaybackRate=audio.playbackRate=speed;
+  $('speed').querySelector('small').textContent=speed+'x';
+  $('speed').setAttribute('aria-label','Playback speed '+speed+'x');
+};
 $('create').onclick=async()=>{
   const name=$('name').value.trim();if(!name||!db)return;
   view=await req('lists','readwrite',o=>o.add({name,songs:[]}));

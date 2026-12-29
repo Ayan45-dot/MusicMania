@@ -1,4 +1,4 @@
-const C='musicmania-v12',F=['./','index.html','manifest.json','icon-192.png','icon-512.png','bg.jpg'];
+const C='musicmania-v14',F=['./','index.html','manifest.json','icon-192.png','icon-512.png','bg.jpg'];
 self.addEventListener('install',e=>{
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))));
