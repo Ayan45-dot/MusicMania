@@ -64,15 +64,32 @@ footer::before{content:"";position:absolute;inset:0;z-index:-1;background:linear
 #speed small{font-size:.75rem;font-weight:700;line-height:1}
 li .rep{display:grid;place-items:center;width:2.6rem;height:2.6rem;padding:0;flex:none;background:none;color:#fff}
 li .rep.on{color:#a970ff;background:#a970ff26}
+[hidden]{display:none!important}
+.head{display:flex;justify-content:space-between;align-items:center;gap:.75rem}
+h2{margin:.5rem 0;font-size:1.6rem;text-shadow:0 1px 4px #000;overflow-wrap:anywhere;min-width:0}
+.head .add,#new{margin:0;flex:none}
+#lists{padding-left:1.5rem;margin:.25rem 0}
+#lists li{display:list-item}
+#lists button{width:100%;text-align:left;background:#1e1e28b3;border-radius:.6rem;font-size:1.15rem}
+#lists p{margin:0}
+hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
+#drop{margin-top:.5rem}
+#logo{display:block;width:80%;max-width:20rem;margin:.75rem auto 1.75rem}
 </style>
 </head>
 <body>
 <div id="splash"><img src="icon-192.png" alt=""><b>MusicMania</b><div id="bars"><i></i><i></i><i></i><i></i><i></i></div></div>
 <main>
+<section id="home">
+<img id="logo" src="logo.png" alt="MusicMania">
+<div class="head"><h2>Playlists</h2><button id="new">Create</button></div>
+<div class="row" id="newrow" hidden><input id="name" placeholder="New playlist name" aria-label="New playlist name"><button id="create" class="accent">Save</button></div>
+<ol id="lists"></ol>
+<hr>
+</section>
+<button id="back" hidden>← Back</button>
+<div class="head"><h2 id="title">All songs</h2><label class="add">Add music<input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" multiple></label></div>
 <input id="search" type="search" placeholder="Search your songs" aria-label="Search your songs">
-<div id="tabs"></div>
-<div class="row"><input id="name" placeholder="New playlist name" aria-label="New playlist name"><button id="create">Create</button></div>
-<label class="add">Add music files<input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" multiple></label>
 <button id="drop" hidden>Delete this playlist</button>
 <p id="offline"></p>
 <p id="status" role="status"></p>
@@ -112,7 +129,13 @@ function confirmTap(b,fn){
   };
 }
 function render(){
-  $('tabs').replaceChildren(...[{id:0,name:'All songs'},...lists].map(l=>el('button',l.name,()=>{view=l.id;render()},l.id===view?'on':'')));
+  $('home').hidden=!!view;$('back').hidden=!view;
+  $('title').textContent=list()?list().name:'All songs';
+  $('lists').replaceChildren(...lists.length?lists.map(l=>{
+    const li=el('li','');
+    li.append(el('button',l.name,()=>{view=l.id;$('search').value='';render();scrollTo(0,0)}));
+    return li;
+  }):[el('p','No playlists yet. Tap Create to make one.')]);
   $('drop').hidden=!view;
   $('drop').textContent='Delete this playlist';
   confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));view=0;load()});
@@ -240,10 +263,12 @@ $('speed').onclick=()=>{
   $('speed').querySelector('small').textContent=speed+'x';
   $('speed').setAttribute('aria-label','Playback speed '+speed+'x');
 };
+$('new').onclick=()=>{$('newrow').hidden=!$('newrow').hidden;if(!$('newrow').hidden)$('name').focus()};
+$('back').onclick=()=>{view=0;$('search').value='';render()};
 $('create').onclick=async()=>{
   const name=$('name').value.trim();if(!name||!db)return;
-  view=await req('lists','readwrite',o=>o.add({name,songs:[]}));
-  $('name').value='';load();
+  await req('lists','readwrite',o=>o.add({name,songs:[]}));
+  $('name').value='';$('newrow').hidden=true;load();
 };
 $('file').onchange=async e=>{
   const files=[...e.target.files];e.target.value='';if(!db)return;
