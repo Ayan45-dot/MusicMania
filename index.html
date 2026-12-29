@@ -70,11 +70,19 @@ h2{margin:.5rem 0;font-size:1.6rem;text-shadow:0 1px 4px #000;overflow-wrap:anyw
 .head .add,#new{margin:0;flex:none}
 #lists{padding-left:1.5rem;margin:.25rem 0}
 #lists li{display:list-item}
-#lists button{width:100%;text-align:left;background:#1e1e28b3;border-radius:.6rem;font-size:1.15rem}
+#lists .open{flex:1;min-width:0;text-align:left;background:#1e1e28b3;border-radius:.6rem;font-size:1.15rem}
 #lists p{margin:0}
 hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
 #drop{margin-top:.5rem}
 #logo{display:block;height:3.2rem;width:auto;max-width:100%;margin:.75rem auto 1.5rem}
+#lists li{margin:.35rem 0}
+.dots{flex:none;width:2.8rem;height:2.8rem;padding:0;background:none;font-size:1.5rem}
+.menu{display:flex;flex-direction:column;margin:.25rem 0 .5rem auto;width:12rem;max-width:100%;background:#1e1e28;border-radius:.8rem;overflow:hidden}
+.menu button,.menu input{border-radius:0;text-align:left;background:none;width:100%;padding:.75rem 1rem;border-bottom:1px solid #ffffff1f}
+#page{position:fixed;inset:0;z-index:5;overflow-y:auto;background:#0d0d12;padding:calc(1rem + env(safe-area-inset-top,0px)) 1rem 3rem}
+#page p{font-size:1.05rem;color:#f4f4f8}
+.choice{display:block;width:100%;text-align:left;margin:.35rem 0;border-radius:.6rem}
+.choice.in{color:#2ee6a6}
 </style>
 </head>
 <body>
@@ -95,6 +103,7 @@ hr{border:0;border-top:2px solid #ffffff40;margin:1rem 0}
 <p id="status" role="status"></p>
 <ul id="list"></ul>
 </main>
+<div id="page" hidden></div>
 <footer>
 <p id="now">Nothing playing</p>
 <p id="time">0:00 / 0:00</p>
@@ -128,14 +137,81 @@ function confirmTap(b,fn){
     if(b.textContent!=='Sure?'){b.textContent='Sure?';setTimeout(()=>b.textContent=label,3000)}else fn();
   };
 }
+let menu=0,renaming=false;
+const lengths=new Map();
+function renderLists(){
+  $('lists').replaceChildren(...lists.length?lists.map(l=>{
+    const li=el('li',''),row=el('div','',null,'row');
+    const dots=el('button','⋮',()=>{menu=menu===l.id?0:l.id;renaming=false;render()},'dots');
+    dots.setAttribute('aria-label','Options for '+l.name);dots.setAttribute('aria-expanded',menu===l.id);
+    row.append(el('button',l.name,()=>{menu=0;view=l.id;$('search').value='';render();scrollTo(0,0)},'open'),dots);
+    li.append(row);
+    if(menu!==l.id)return li;
+    const box=el('div','',null,'menu');
+    if(renaming){
+      const input=el('input','');input.value=l.name;input.setAttribute('aria-label','New name');
+      box.append(input,el('button','Save name',async()=>{
+        const name=input.value.trim();if(!name)return;
+        l.name=name;await save(l);menu=0;renaming=false;load();
+      }));
+    }else{
+      const del=el('button','Delete');
+      confirmTap(del,async()=>{await req('lists','readwrite',o=>o.delete(l.id));menu=0;load()});
+      box.append(del,
+        el('button','Rename',()=>{renaming=true;render()}),
+        el('button','Add music',()=>{menu=0;render();addPage(l)}),
+        el('button','Details',()=>{menu=0;render();detailsPage(l)}));
+    }
+    li.append(box);return li;
+  }):[el('p','No playlists yet. Tap Create to make one.')]);
+}
+function openPage(title,...content){
+  $('page').replaceChildren(el('button','← Back',()=>$('page').hidden=true),el('h2',title),...content);
+  $('page').hidden=false;$('page').scrollTop=0;
+}
+function addPage(l){
+  const pick=el('input','');pick.type='file';pick.multiple=true;pick.accept=$('file').accept;
+  pick.onchange=async()=>{await addFiles([...pick.files],l);addPage(l)};
+  const label=el('label','Add from phone',null,'add');label.append(pick);
+  const rows=songs.map(s=>{
+    const b=el('button','',null,'choice');
+    const show=()=>{const has=l.songs.includes(s.id);b.textContent=(has?'✓ ':'+ ')+s.name;b.classList.toggle('in',has);b.setAttribute('aria-pressed',has)};
+    b.onclick=async()=>{
+      l.songs=l.songs.includes(s.id)?l.songs.filter(i=>i!==s.id):[...l.songs,s.id];
+      show();await save(l);render();
+    };
+    show();return b;
+  });
+  openPage('Add to '+l.name,label,el('p','Or tap your saved songs to add or remove them.'),...rows);
+}
+const measure=s=>new Promise(done=>{
+  if(lengths.has(s.id))return done(lengths.get(s.id));
+  const a=new Audio(),u=URL.createObjectURL(s.file);
+  const finish=d=>{clearTimeout(timer);a.onloadedmetadata=a.onerror=null;a.removeAttribute('src');URL.revokeObjectURL(u);if(d)lengths.set(s.id,d);done(d)};
+  const timer=setTimeout(()=>finish(0),5000);
+  a.onloadedmetadata=()=>finish(Number.isFinite(a.duration)?a.duration:0);
+  a.onerror=()=>finish(0);
+  a.preload='metadata';a.src=u;
+});
+async function detailsPage(l){
+  const mine=l.songs.map(id=>songs.find(s=>s.id===id)).filter(Boolean);
+  const total=el('p','Total playtime: calculating…');
+  openPage('Details',
+    el('p','Playlist: '+l.name),
+    el('p','Created: '+(l.created?new Date(l.created).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'Not recorded (made before this update)')),
+    el('p','Total songs: '+mine.length),total);
+  let sum=0,missed=0;
+  for(const s of mine){
+    if(!total.isConnected)return;
+    const d=await measure(s);if(d)sum+=d;else missed++;
+  }
+  const t=Math.round(sum),hr=Math.floor(t/3600);
+  total.textContent='Total playtime: '+(hr?hr+' h ':'')+Math.floor(t%3600/60)+' min '+t%60+' sec'+(missed?' ('+missed+' not counted)':'');
+}
 function render(){
   $('home').hidden=!!view;$('back').hidden=!view;
   $('title').textContent=list()?list().name:'All songs';
-  $('lists').replaceChildren(...lists.length?lists.map(l=>{
-    const li=el('li','');
-    li.append(el('button',l.name,()=>{view=l.id;$('search').value='';render();scrollTo(0,0)}));
-    return li;
-  }):[el('p','No playlists yet. Tap Create to make one.')]);
+  renderLists();
   $('drop').hidden=!view;
   $('drop').textContent='Delete this playlist';
   confirmTap($('drop'),async()=>{await req('lists','readwrite',o=>o.delete(view));view=0;load()});
@@ -267,13 +343,12 @@ $('new').onclick=()=>{$('newrow').hidden=!$('newrow').hidden;if(!$('newrow').hid
 $('back').onclick=()=>{view=0;$('search').value='';render()};
 $('create').onclick=async()=>{
   const name=$('name').value.trim();if(!name||!db)return;
-  await req('lists','readwrite',o=>o.add({name,songs:[]}));
+  await req('lists','readwrite',o=>o.add({name,songs:[],created:Date.now()}));
   $('name').value='';$('newrow').hidden=true;load();
 };
-$('file').onchange=async e=>{
-  const files=[...e.target.files];e.target.value='';if(!db)return;
+async function addFiles(files,l){
+  if(!db)return;
   $('status').textContent='Saving…';
-  const l=list();
   try{
     for(const f of files){
       const id=await req('songs','readwrite',o=>o.add({name:f.name.replace(/\.[^.]+$/,''),file:f}));
@@ -282,6 +357,7 @@ $('file').onchange=async e=>{
     await load();
   }catch(x){await load();$('status').textContent='Some songs couldn’t be saved. Your phone may be low on space.'}
 };
+$('file').onchange=e=>{const files=[...e.target.files];e.target.value='';addFiles(files,list())};
 const open=indexedDB.open('music-shelf',2);
 open.onupgradeneeded=()=>{
   for(const n of ['songs','lists'])if(!open.result.objectStoreNames.contains(n))open.result.createObjectStore(n,{keyPath:'id',autoIncrement:true});
